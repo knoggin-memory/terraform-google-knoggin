@@ -15,7 +15,7 @@ set -eu
 # The chart commit the values are checked against. Once the chart has releases, this is
 # the tag of the chart version the release submodule installs.
 CHART_REPO=https://github.com/knoggin-memory/helm-charts.git
-CHART_REF=4c2f460bccd0a9354d68e4f287420dbbfbe907d2
+CHART_REF=7a09193cf1ac7e9a35ef50b31f0d958150d24ba9
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
