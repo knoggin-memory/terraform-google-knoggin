@@ -73,6 +73,11 @@ resource "google_container_cluster" "this" {
       condition     = length(var.admin_subjects) + length(var.admin_emails) > 0
       error_message = "Name at least one admin in admin_subjects (recommended) or admin_emails."
     }
+    # The router's own rule, checked before anything is built.
+    precondition {
+      condition     = var.open_sign_up != (length(var.allowed_emails) + length(var.allowed_email_domains) > 0)
+      error_message = "Name who may use Knoggin in allowed_emails or allowed_email_domains, or set open_sign_up = true to give everyone the sign-in provider admits an account; not both."
+    }
   }
 
   depends_on = [google_kms_crypto_key_iam_policy.gke_secrets, google_project_iam_member.nodes]

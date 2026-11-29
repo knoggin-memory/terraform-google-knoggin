@@ -1,6 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # The module's outputs. None holds a secret.
 
+output "chart_values" {
+  description = "The Knoggin chart's values for this deployment. Give them to the release submodule as values."
+  value       = local.chart_values
+}
+
 output "control_plane_dns" {
   description = "The cluster's DNS endpoint, for kubectl and the Helm provider."
   value       = google_container_cluster.this.control_plane_endpoints_config[0].dns_endpoint_config[0].endpoint

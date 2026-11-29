@@ -8,13 +8,14 @@ mock_provider "google" {
 }
 
 variables {
-  project_id         = "proj-test"
-  region             = "europe-west1"
-  hostname           = "memory.example.com"
-  auth_issuer        = "https://auth.example.com"
-  auth_web_client_id = "knoggin-web"
-  image              = "ghcr.io/knoggin-memory/knoggin@sha256:1111111111111111111111111111111111111111111111111111111111111111"
-  admin_subjects     = ["user_admin"]
+  project_id            = "proj-test"
+  region                = "europe-west1"
+  hostname              = "memory.example.com"
+  auth_issuer           = "https://auth.example.com"
+  auth_web_client_id    = "knoggin-web"
+  image                 = "ghcr.io/knoggin-memory/knoggin@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+  admin_subjects        = ["user_admin"]
+  allowed_email_domains = ["example.com"]
 }
 
 run "refuses_an_image_by_tag" {
@@ -168,4 +169,84 @@ run "refuses_no_admin" {
     admin_emails   = []
   }
   expect_failures = [google_container_cluster.this]
+}
+
+run "refuses_no_one_allowed_without_open_sign_up" {
+  command = plan
+  variables {
+    allowed_email_domains = []
+  }
+  expect_failures = [google_container_cluster.this]
+}
+
+run "refuses_open_sign_up_with_an_allow_list" {
+  command = plan
+  variables {
+    open_sign_up = true
+  }
+  expect_failures = [google_container_cluster.this]
+}
+
+run "accepts_allowed_emails_alone" {
+  command = plan
+  variables {
+    allowed_email_domains = []
+    allowed_emails        = ["someone@example.com"]
+  }
+}
+
+run "accepts_open_sign_up_alone" {
+  command = plan
+  variables {
+    allowed_email_domains = []
+    open_sign_up          = true
+  }
+}
+
+run "refuses_one_container_per_user" {
+  command = plan
+  variables {
+    max_containers_per_user = 1
+  }
+  expect_failures = [var.max_containers_per_user]
+}
+
+run "refuses_a_key_lifetime_of_zero_days" {
+  command = plan
+  variables {
+    key_max_days = 0
+  }
+  expect_failures = [var.key_max_days]
+}
+
+run "refuses_a_key_lifetime_above_ten_years" {
+  command = plan
+  variables {
+    key_max_days = 3651
+  }
+  expect_failures = [var.key_max_days]
+}
+
+run "refuses_retention_above_ten_years" {
+  command = plan
+  variables {
+    retention_days = 3651
+  }
+  expect_failures = [var.retention_days]
+}
+
+run "refuses_a_user_allowance_below_one_mebibyte" {
+  command = plan
+  variables {
+    stored_bytes_per_user = 1048575
+  }
+  expect_failures = [var.stored_bytes_per_user]
+}
+
+run "refuses_a_shared_app_allowance_below_one_mebibyte" {
+  command = plan
+  variables {
+    stored_bytes_per_shared_app = 1
+  }
+  expect_failures = [var.stored_bytes_per_shared_app]
 }
