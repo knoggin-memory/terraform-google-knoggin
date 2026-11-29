@@ -31,14 +31,15 @@ resource "google_project_iam_member" "database" {
   member  = "serviceAccount:${each.value.account == "router" ? google_service_account.router.email : google_service_account.lifecycle.email}"
 }
 
+# The chart's service accounts, named after its base name (values.tf).
 resource "google_service_account_iam_member" "router_workload" {
   service_account_id = google_service_account.router.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "serviceAccount:${var.project_id}.svc.id.goog[${var.namespace}/${var.release_name}-router]"
+  member             = "serviceAccount:${var.project_id}.svc.id.goog[${var.namespace}/${local.fullname}-router]"
 }
 
 resource "google_service_account_iam_member" "lifecycle_workload" {
   service_account_id = google_service_account.lifecycle.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "serviceAccount:${var.project_id}.svc.id.goog[${var.namespace}/${var.release_name}-lifecycle]"
+  member             = "serviceAccount:${var.project_id}.svc.id.goog[${var.namespace}/${local.fullname}-lifecycle]"
 }

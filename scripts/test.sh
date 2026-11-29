@@ -109,8 +109,9 @@ if [ -n "$tests" ]; then
                 $provider = exists $d->{provider};
             } else {
                 my $s = strip($t);
-                while ($s =~ /^mock_provider[ \t]+"([^"]+)"[ \t]*\{(.*?)^\}/msg) {
-                    my ($name, $body) = ($1, $2);
+                # An empty block, {}, or a body that ends at a closing brace of its own line.
+                while ($s =~ /^mock_provider[ \t]+"([^"]+)"[ \t]*\{(?:[ \t]*\}|(.*?)^\})/msg) {
+                    my ($name, $body) = ($1, $2 // "");
                     $mock{$name} = 1;
                     $alias{$name} = 1 if $body =~ /^[ \t]*alias[ \t]*=/m;
                 }
@@ -157,22 +158,6 @@ trap cleanup EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
 
-# Exact provider versions for this run, without a lock file.
-for d in $dirs; do
-    {
-        echo "# Written by scripts/test.sh for one run."
-        echo "terraform {"
-        echo "  required_providers {"
-        grep -q 'hashicorp/google' "$d/versions.tf" &&
-            echo "    google = { source = \"hashicorp/google\", version = \"$GOOGLE_PROVIDER_VERSION\" }"
-        grep -q 'hashicorp/helm' "$d/versions.tf" &&
-            echo "    helm = { source = \"hashicorp/helm\", version = \"$HELM_PROVIDER_VERSION\" }"
-        echo "  }"
-        echo "}"
-    } > "$d/versions_override.tf"
-    rm -f "$d/.terraform.lock.hcl"
-done
-
 cache="${TEST_PLUGIN_CACHE:-$root/.tools/plugin-cache/$tool}"
 mkdir -p "$cache" "$work/home"
 
@@ -189,7 +174,25 @@ run() {
 }
 
 "$bin" version
+# Before the pins below are written: they are not formatted for fmt.
 run . fmt -check -recursive
+
+# Exact provider versions for this run, without a lock file.
+for d in $dirs; do
+    {
+        echo "# Written by scripts/test.sh for one run."
+        echo "terraform {"
+        echo "  required_providers {"
+        grep -q 'hashicorp/google' "$d/versions.tf" &&
+            echo "    google = { source = \"hashicorp/google\", version = \"$GOOGLE_PROVIDER_VERSION\" }"
+        grep -q 'hashicorp/helm' "$d/versions.tf" &&
+            echo "    helm = { source = \"hashicorp/helm\", version = \"$HELM_PROVIDER_VERSION\" }"
+        echo "  }"
+        echo "}"
+    } > "$d/versions_override.tf"
+    rm -f "$d/.terraform.lock.hcl"
+done
+
 for d in $dirs; do
     run "$d" init -backend=false -input=false
     run "$d" validate

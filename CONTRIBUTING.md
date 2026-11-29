@@ -31,6 +31,16 @@ CI runs the wrapper on four cells: the newest release and 1.8 of Terraform and o
 OpenTofu, at the versions in `ci/pins.env`. It also runs `scripts/check-references.sh`,
 shellcheck, actionlint and zizmor.
 
+## The chart values
+
+`values.tf` renders the chart's values. `tests/golden/chart-values.json` holds what they
+render to in `tests/defaults.tftest.hcl`, and a test fails when they differ; its message
+prints the new JSON. `scripts/check-render.sh` (needs Helm and yq) renders the chart, at
+the commit it pins, with that file, and checks the objects the module relies on. The chart
+repository keeps a copy of the file, under a comment header, as
+`charts/knoggin/ci/gke-values.yaml`, and the script fails unless the copy at the pinned
+commit matches: change both together, then pin the chart commit that holds the new copy.
+
 ## Rules for changes
 
 - Every file that can hold a comment starts with `SPDX-License-Identifier: Apache-2.0`.

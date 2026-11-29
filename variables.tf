@@ -91,13 +91,13 @@ variable "labels" {
 }
 
 variable "namespace" {
-  description = "The Kubernetes namespace of the release."
+  description = "The Kubernetes namespace of the release; give the release submodule the same one."
   type        = string
   default     = "knoggin"
 }
 
 variable "release_name" {
-  description = "The Helm release name. It fixes the names of the Kubernetes service accounts that Workload Identity trusts."
+  description = "The Helm release name; give the release submodule the same one. It fixes the names of the Kubernetes service accounts that Workload Identity trusts: <release>-router and <release>-lifecycle when the name holds \"knoggin\", else <release>-knoggin-router and <release>-knoggin-lifecycle."
   type        = string
   default     = "knoggin"
 }
@@ -109,9 +109,43 @@ variable "users_namespace" {
 }
 
 variable "allowed_email_domains" {
-  description = "If set, only people with an email in these domains may use Knoggin."
+  description = "People with an email in these domains may use Knoggin. Set this, allowed_emails, or open_sign_up."
   type        = list(string)
   default     = []
+}
+
+variable "allowed_emails" {
+  description = "People with these emails may use Knoggin. Set this, allowed_email_domains, or open_sign_up."
+  type        = list(string)
+  default     = []
+}
+
+variable "open_sign_up" {
+  description = "Give everyone the sign-in provider admits an account and a container. Cannot be set together with allowed_emails or allowed_email_domains."
+  type        = bool
+  default     = false
+}
+
+variable "key_max_days" {
+  description = "The longest lifetime a person may give an API key, in days: 1 to 3650."
+  type        = number
+  default     = 365
+
+  validation {
+    condition     = var.key_max_days >= 1 && var.key_max_days <= 3650 && floor(var.key_max_days) == var.key_max_days
+    error_message = "key_max_days must be a whole number from 1 to 3650."
+  }
+}
+
+variable "max_containers_per_user" {
+  description = "The most user pods one person may have at once: their own and those of the shared apps they own. 0 turns the bound off; 1 is refused, since the smallest bound is a person's own pod and one app."
+  type        = number
+  default     = 6
+
+  validation {
+    condition     = floor(var.max_containers_per_user) == var.max_containers_per_user && (var.max_containers_per_user == 0 || var.max_containers_per_user >= 2)
+    error_message = "max_containers_per_user must be 0, or a whole number of at least 2."
+  }
 }
 
 variable "container_memory_mib" {
@@ -153,30 +187,30 @@ variable "retention_days" {
   default     = 7
 
   validation {
-    condition     = var.retention_days >= 1 && floor(var.retention_days) == var.retention_days
-    error_message = "retention_days must be a whole number of at least 1."
+    condition     = var.retention_days >= 1 && var.retention_days <= 3650 && floor(var.retention_days) == var.retention_days
+    error_message = "retention_days must be a whole number from 1 to 3650."
   }
 }
 
 variable "stored_bytes_per_user" {
-  description = "The most one user may store, in bytes. 0 turns the limit off."
+  description = "The most one user may store, in bytes: 0 turns the limit off, otherwise at least 1048576 (1 MiB)."
   type        = number
   default     = 268435456
 
   validation {
-    condition     = var.stored_bytes_per_user >= 0 && floor(var.stored_bytes_per_user) == var.stored_bytes_per_user
-    error_message = "stored_bytes_per_user must be a whole number of at least 0."
+    condition     = floor(var.stored_bytes_per_user) == var.stored_bytes_per_user && (var.stored_bytes_per_user == 0 || var.stored_bytes_per_user >= 1048576)
+    error_message = "stored_bytes_per_user must be 0, or a whole number of at least 1048576."
   }
 }
 
 variable "stored_bytes_per_shared_app" {
-  description = "The most one shared app may store, in bytes. 0 turns the limit off."
+  description = "The most one shared app may store, in bytes: 0 turns the limit off, otherwise at least 1048576 (1 MiB)."
   type        = number
   default     = 268435456
 
   validation {
-    condition     = var.stored_bytes_per_shared_app >= 0 && floor(var.stored_bytes_per_shared_app) == var.stored_bytes_per_shared_app
-    error_message = "stored_bytes_per_shared_app must be a whole number of at least 0."
+    condition     = floor(var.stored_bytes_per_shared_app) == var.stored_bytes_per_shared_app && (var.stored_bytes_per_shared_app == 0 || var.stored_bytes_per_shared_app >= 1048576)
+    error_message = "stored_bytes_per_shared_app must be 0, or a whole number of at least 1048576."
   }
 }
 
