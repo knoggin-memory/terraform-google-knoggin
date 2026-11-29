@@ -66,5 +66,6 @@ version. It reads the image digest from GHCR, verifies the image's build attesta
 the signature of the chart version made for it, and opens a pull request that sets the
 `image` and `chart_version` defaults, the digest in the tests, the chart tag
 `scripts/check-render.sh` pins and the README's version table (`scripts/bump.sh` makes
-the edits, `scripts/test-bump.sh` tests them). When the Knoggin MAJOR.MINOR is new, that
-pull request carries a `Release-As` footer, so the next release is `vMAJOR.MINOR.0`.
+the edits; `scripts/test-bump.sh tofu` tests them, then runs the module's tests on the
+edited copy). When the Knoggin MAJOR.MINOR is new, that pull request carries a
+`Release-As` footer, so the next release is `vMAJOR.MINOR.0`.

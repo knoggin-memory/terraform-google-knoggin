@@ -21,7 +21,8 @@ concurrency:
 
 jobs:
   # The module's checks and tests on four cells: the newest release and the 1.8 floor of
-  # Terraform and of OpenTofu, against mock providers only.
+  # Terraform and of OpenTofu, against mock providers only. Then the file edits the
+  # knoggin-bump workflow makes, and the same tests on a copy those edits changed.
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -39,6 +40,9 @@ jobs:
           TOOL: ${{ matrix.tool }}
           VERSION: ${{ matrix.version }}
       - run: scripts/test.sh "$TOOL"
+        env:
+          TOOL: ${{ matrix.tool }}
+      - run: scripts/test-bump.sh "$TOOL"
         env:
           TOOL: ${{ matrix.tool }}
 
@@ -64,8 +68,7 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: scripts/check-render.sh
 
-  # References to private notes, licence lines, and the shell scripts, including the
-  # file edits the knoggin-bump workflow makes.
+  # References to private notes, licence lines, and the shell scripts.
   references:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -81,7 +84,6 @@ jobs:
           tar -xzf "$RUNNER_TEMP/shellcheck.tar.gz" -C "$RUNNER_TEMP" shellcheck-v0.11.0/shellcheck
           echo "$RUNNER_TEMP/shellcheck-v0.11.0" >> "$GITHUB_PATH"
       - run: shellcheck -x scripts/*.sh
-      - run: scripts/test-bump.sh
 
   workflows:
     runs-on: ubuntu-24.04

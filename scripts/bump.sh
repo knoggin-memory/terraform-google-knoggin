@@ -18,6 +18,9 @@ set -eu
 
 usage() { echo "usage: scripts/bump.sh <knoggin version> sha256:<64 hex> <chart version>" >&2; exit 2; }
 [ $# -eq 3 ] || usage
+# grep below matches line by line, so a second line could hide behind a valid first one.
+case "$*" in (*'
+'*) echo "bump: an argument holds a line break" >&2; usage ;; esac
 knoggin=$1
 digest=$2
 chart=$3
