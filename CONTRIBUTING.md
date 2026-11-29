@@ -19,7 +19,7 @@ scripts/test.sh tofu
 
 The tool on your PATH must be one of the versions `ci/pins.env` names. The wrapper
 refuses a test file of any kind (`.tftest.hcl`, `.tftest.json`, `.tofutest.hcl`,
-`.tofutest.json`) without a real top-level `mock_provider "google"`, or with a
+`.tofutest.json`) without a real top-level `mock_provider "google"`, with an alias on it, or with a
 `provider` block. It runs the tool with an environment cleared of every credential
 (`GOOGLE_APPLICATION_CREDENTIALS=/dev/null`, `CLOUDSDK_CONFIG=/nonexistent`,
 `KUBECONFIG=/dev/null` and the AWS equivalents), pins the provider versions of

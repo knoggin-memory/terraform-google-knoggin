@@ -91,19 +91,30 @@ if [ -n "$tests" ]; then
             open(my $fh, "<", $f) or die "$f: $!\n";
             my $t = do { local $/; <$fh> };
             close $fh;
-            my (%mock, $provider);
+            my (%mock, %alias, $provider);
             if ($f =~ /\.json$/) {
                 my $d = eval { decode_json($t) };
                 if (ref $d ne "HASH") { print "test: $f is not a JSON object\n"; $bad = 1; next }
                 my $m = $d->{mock_provider};
                 for my $item (ref $m eq "ARRAY" ? @$m : ($m)) {
-                    $mock{$_} = 1 for ref $item eq "HASH" ? keys %$item : ();
+                    next unless ref $item eq "HASH";
+                    for my $name (keys %$item) {
+                        $mock{$name} = 1;
+                        my $body = $item->{$name};
+                        for my $b (ref $body eq "ARRAY" ? @$body : ($body)) {
+                            $alias{$name} = 1 if ref $b eq "HASH" && exists $b->{alias};
+                        }
+                    }
                 }
                 $provider = exists $d->{provider};
             } else {
                 my $s = strip($t);
-                $mock{$1} = 1 while $s =~ /^mock_provider[ \t]+"([^"]+)"[ \t]*\{/mg;
-                $provider = $s =~ /^[ \t]*provider[ \t]+"/m;
+                while ($s =~ /^mock_provider[ \t]+"([^"]+)"[ \t]*\{(.*?)^\}/msg) {
+                    my ($name, $body) = ($1, $2);
+                    $mock{$name} = 1;
+                    $alias{$name} = 1 if $body =~ /^[ \t]*alias[ \t]*=/m;
+                }
+                $provider = $s =~ /^[ \t]*provider[ \t]+"?\w/m;
             }
             if (!$mock{google}) { print "test: $f has no top-level mock_provider \"google\"\n"; $bad = 1 }
             if (($f =~ m{^\./modules/release/} || $t =~ m{modules/release}) && !$mock{helm}) {
@@ -111,6 +122,11 @@ if [ -n "$tests" ]; then
                 $bad = 1;
             }
             if ($provider) { print "test: $f configures a real provider\n"; $bad = 1 }
+            # An aliased mock leaves the real, unaliased provider in place.
+            for my $name (grep { $alias{$_} } qw(google helm)) {
+                print "test: $f gives mock_provider \"$name\" an alias\n";
+                $bad = 1;
+            }
         }
         exit $bad;
     ' $tests || status=1
@@ -118,8 +134,8 @@ fi
 
 # The module makes no secret and grants no way to mint one: no HMAC key, no service
 # account key or token, no role or permission that signs or makes tokens or keys.
-found=$(grep -rlE 'google_storage_hmac_key|google_service_account_key|google_service_account_access_token|google_service_account_id_token|google_service_account_jwt|serviceAccountTokenCreator|serviceAccountOpenIdTokenCreator|serviceAccountKeyAdmin|getAccessToken|signBlob|signJwt|storage\.hmacKeys\.create|iamcredentials' \
-    --include='*.tf' --include='*.tofu' --include='*.tf.json' . | grep -v '/\.terraform/' || true)
+found=$(grep -rlE 'google_storage_hmac_key|google_service_account_key|google_service_account_access_token|google_service_account_id_token|google_service_account_jwt|serviceAccountTokenCreator|serviceAccountOpenIdTokenCreator|serviceAccountKeyAdmin|hmacKeyAdmin|serviceAccountKeys\.create|getAccessToken|getOpenIdToken|implicitDelegation|signBlob|signJwt|setIamPolicy|storage\.hmacKeys\.create|iamcredentials' \
+    --include='*.tf' --include='*.tofu' --include='*.tf.json' --include='*.tofu.json' . | grep -v '/\.terraform/' || true)
 if [ -n "$found" ]; then
     echo "test: these files name a key, a token or a signing right the module must not make or grant:"
     printf '%s\n' "$found" | sed 's/^/  /'
