@@ -37,8 +37,9 @@ shellcheck, actionlint and zizmor.
 render to in `tests/defaults.tftest.hcl`, and a test fails when they differ; its message
 prints the new JSON. `scripts/check-render.sh` (needs Helm and yq) renders the chart, at
 the commit it pins, with that file, and checks the objects the module relies on. The chart
-repository keeps a copy of the file as `charts/knoggin/ci/gke-values.yaml`: change both
-together.
+repository keeps a copy of the file, under a comment header, as
+`charts/knoggin/ci/gke-values.yaml`, and the script fails unless the copy at the pinned
+commit matches: change both together, then pin the chart commit that holds the new copy.
 
 ## Rules for changes
 

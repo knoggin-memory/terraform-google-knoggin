@@ -5,7 +5,9 @@
 # (tests/golden/chart-values.json) and fails unless the chart's strict schema accepts
 # them and the render holds what the module relies on: the service accounts Workload
 # Identity trusts, the router Service the load balancer reaches, the database proxy as a
-# native sidecar of the router and the lifecycle job, and the Google settings.
+# native sidecar of the router and the lifecycle job, and the Google settings. It also
+# fails unless the chart's own copy, charts/knoggin/ci/gke-values.yaml, is that file under
+# a comment header, so the chart's CI renders the same values.
 #
 # Usage: scripts/check-render.sh   (needs git, helm and yq v4)
 set -eu
@@ -13,7 +15,7 @@ set -eu
 # The chart commit the values are checked against. Once the chart has releases, this is
 # the tag of the chart version the release submodule installs.
 CHART_REPO=https://github.com/knoggin-memory/helm-charts.git
-CHART_REF=5856298eac8c1a93d896dce4798eda25e262664b
+CHART_REF=4c2f460bccd0a9354d68e4f287420dbbfbe907d2
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
@@ -30,6 +32,15 @@ helm template knoggin "$work/charts/charts/knoggin" --namespace knoggin \
     -f "$root/tests/golden/chart-values.json" > "$out"
 
 status=0
+# The chart's copy, from its first line that is not a comment, is the golden file byte for byte.
+if awk 'body || !/^#/ { body = 1; print }' "$work/charts/charts/knoggin/ci/gke-values.yaml" |
+    cmp -s - "$root/tests/golden/chart-values.json"; then
+    echo "ok: the chart's ci/gke-values.yaml is tests/golden/chart-values.json"
+else
+    echo "check-render: the chart's ci/gke-values.yaml is not tests/golden/chart-values.json under its header; copy the file there and pin CHART_REF to that chart commit" >&2
+    status=1
+fi
+
 # expect <what> <yq expression over every rendered object that must print true>
 expect() {
     if [ "$(yq eval-all "$2" "$out")" = true ]; then
