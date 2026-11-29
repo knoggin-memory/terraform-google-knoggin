@@ -64,7 +64,8 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: scripts/check-render.sh
 
-  # References to private notes, licence lines, and the shell scripts.
+  # References to private notes, licence lines, and the shell scripts, including the
+  # file edits the knoggin-bump workflow makes.
   references:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -80,6 +81,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/shellcheck.tar.gz" -C "$RUNNER_TEMP" shellcheck-v0.11.0/shellcheck
           echo "$RUNNER_TEMP/shellcheck-v0.11.0" >> "$GITHUB_PATH"
       - run: shellcheck -x scripts/*.sh
+      - run: scripts/test-bump.sh
 
   workflows:
     runs-on: ubuntu-24.04

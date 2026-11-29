@@ -58,3 +58,13 @@ commit matches: change both together, then pin the chart commit that holds the n
 
 The module's MAJOR.MINOR follows the Knoggin version it installs; its PATCH is the
 module's own. Tags are `vMAJOR.MINOR.PATCH`.
+
+release-please keeps a release pull request open with `CHANGELOG.md` and the next
+version; merging it tags the release. A release moves PATCH only, whatever the commit
+types. To move to a new Knoggin release, run the `knoggin-bump` workflow with its
+version. It reads the image digest from GHCR, verifies the image's build attestation and
+the signature of the chart version made for it, and opens a pull request that sets the
+`image` and `chart_version` defaults, the digest in the tests, the chart tag
+`scripts/check-render.sh` pins and the README's version table (`scripts/bump.sh` makes
+the edits, `scripts/test-bump.sh` tests them). When the Knoggin MAJOR.MINOR is new, that
+pull request carries a `Release-As` footer, so the next release is `vMAJOR.MINOR.0`.
