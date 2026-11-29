@@ -1,0 +1,181 @@
+# SPDX-License-Identifier: Apache-2.0
+# Moves the module to a Knoggin release, run by hand with the Knoggin version. It reads
+# the image's digest from GHCR, verifies the image's build attestation and the signature
+# of the chart version made for that Knoggin version, then opens one pull request that
+# writes both into the module (scripts/bump.sh). When the Knoggin MAJOR.MINOR differs
+# from the module's, the commit carries a Release-As footer, so the next release is
+# MAJOR.MINOR.0. If a verification fails, the run fails and opens nothing.
+name: knoggin-bump
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The Knoggin version, X.Y.Z
+        required: true
+        type: string
+
+permissions: {}
+
+# bash -eo pipefail: a failing command anywhere in a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: knoggin-bump
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  # Holds no secret and writes nothing.
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+      chart: ${{ steps.chart.outputs.version }}
+    steps:
+      - name: Check the version
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must be X.Y.Z, not $VERSION"
+            exit 1
+          fi
+      - name: Install gh and cosign
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/gh.tar.gz" https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_linux_amd64.tar.gz
+          echo "79e7ab5db738c48777b696e374f8b428f0647debfb424f44d2f426370407fe2f  $RUNNER_TEMP/gh.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gh.tar.gz" -C "$RUNNER_TEMP" gh_2.105.0_linux_amd64/bin/gh
+          mv "$RUNNER_TEMP/gh_2.105.0_linux_amd64/bin/gh" "$RUNNER_TEMP/bin/"
+          curl -fsSL -o "$RUNNER_TEMP/bin/cosign" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64
+          echo "424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/bin/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/bin/cosign"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # The digest is the SHA-256 of the manifest bytes the registry returns for the tag,
+      # so it does not rest on what the registry says the digest is.
+      - name: Read the image digest
+        id: image
+        run: |
+          repo=knoggin-memory/knoggin
+          token=$(curl -fsSL "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token)
+          curl -fsSL -o "$RUNNER_TEMP/image.json" -H "Authorization: Bearer $token" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+            "https://ghcr.io/v2/$repo/manifests/$VERSION"
+          digest=sha256:$(sha256sum "$RUNNER_TEMP/image.json" | cut -d' ' -f1)
+          echo "image: ghcr.io/$repo:$VERSION is $digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      # The identity the Knoggin README gives: the release workflow on main.
+      - name: Verify the image's build attestation
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify "oci://ghcr.io/knoggin-memory/knoggin@$DIGEST" --repo knoggin-memory/knoggin \
+            --cert-identity https://github.com/knoggin-memory/knoggin/.github/workflows/release.yml@refs/heads/main
+
+      # The chart version for this Knoggin version is the newest MAJOR.MINOR.* chart
+      # whose appVersion is it. Its signature is checked with the identity the chart
+      # README gives: the chart's release workflow at the tag knoggin-<chart version>.
+      - name: Find and verify the chart version
+        id: chart
+        run: |
+          repo=knoggin-memory/charts/knoggin
+          api="https://ghcr.io/v2/$repo"
+          token=$(curl -fsSL "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token)
+          series=${VERSION%.*}
+          series=${series//./\\.}
+          chart=
+          # ponytail: one page of tags (n=1000); follow the Link header past that.
+          while read -r tag; do
+            curl -fsSL -o "$RUNNER_TEMP/chart.json" -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.manifest.v1+json' "$api/manifests/$tag"
+            config=$(jq -r .config.digest "$RUNNER_TEMP/chart.json")
+            curl -fsSL -L -o "$RUNNER_TEMP/config.json" -H "Authorization: Bearer $token" "$api/blobs/$config"
+            echo "${config#sha256:}  $RUNNER_TEMP/config.json" | sha256sum -c --quiet -
+            if [ "$(jq -r .appVersion "$RUNNER_TEMP/config.json")" = "$VERSION" ]; then
+              chart=$tag
+              break
+            fi
+          done < <(curl -fsSL -H "Authorization: Bearer $token" "$api/tags/list?n=1000" |
+            jq -r '.tags[]' | grep -E "^$series\.[0-9]+$" | sort -rV)
+          if [ -z "$chart" ]; then
+            echo "::error::no chart version in ghcr.io/$repo has appVersion $VERSION"
+            exit 1
+          fi
+          digest=sha256:$(sha256sum "$RUNNER_TEMP/chart.json" | cut -d' ' -f1)
+          cosign verify "ghcr.io/$repo@$digest" \
+            --certificate-identity "https://github.com/knoggin-memory/helm-charts/.github/workflows/release.yml@refs/tags/knoggin-$chart" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          echo "chart: knoggin $chart ($digest) is signed"
+          echo "version=$chart" >> "$GITHUB_OUTPUT"
+
+  pull-request:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The release App's two secrets live in this environment, which deploys from main only.
+    environment: release-please
+    permissions:
+      contents: read
+    env:
+      DIGEST: ${{ needs.verify.outputs.digest }}
+      CHART: ${{ needs.verify.outputs.chart }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: bump
+        run: scripts/bump.sh "$VERSION" "$DIGEST" "$CHART" >> "$GITHUB_OUTPUT"
+      # A token of the release App, not the workflow's own: a pull request the workflow
+      # token opened would start no CI.
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      # The body ends in the Release-As footer too, so it reaches main however the pull
+      # request is squashed. The App token reaches git only through a credential helper
+      # that prints it from the environment.
+      - name: Commit, push and open the pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          MODULE: ${{ steps.bump.outputs.module }}
+          RELEASE_AS: ${{ steps.bump.outputs.release_as }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          branch="knoggin-bump/$VERSION"
+          title="feat: install Knoggin $VERSION"
+          body="$RUNNER_TEMP/body.md"
+          cat > "$body" <<EOF
+          Module $MODULE installs Knoggin $VERSION:
+
+          - the image default: \`ghcr.io/knoggin-memory/knoggin@$DIGEST\`, whose build attestation [this run]($RUN_URL) verified;
+          - the release submodule's \`chart_version\` default: $CHART, whose signature the same run verified;
+          - the digest in \`tests/golden/chart-values.json\` and \`tests/defaults.tftest.hcl\`;
+          - \`CHART_REF\` in \`scripts/check-render.sh\`: the chart's release tag \`knoggin-$CHART\`;
+          - the row of module $MODULE in the README's version table.
+
+          The render check compares \`tests/golden/chart-values.json\` with the chart's copy, \`charts/knoggin/ci/gke-values.yaml\` in knoggin-memory/helm-charts at \`knoggin-$CHART\`. This workflow cannot change that repository. If the check fails, copy \`tests/golden/chart-values.json\` into that file below its comment header in a chart pull request, then pin \`CHART_REF\` to the chart commit or tag that holds it.
+          EOF
+          if [ -n "$RELEASE_AS" ]; then
+            printf '\nRelease-As: %s\n' "$RELEASE_AS" >> "$body"
+          fi
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          { echo "$title"; echo; cat "$body"; } | git commit --all --signoff --file -
+          # shellcheck disable=SC2016 # the helper's shell expands $1 and $GH_TOKEN
+          git -c credential.helper= \
+            -c credential.helper='!f() { if [ "$1" = get ]; then echo username=x-access-token; echo "password=$GH_TOKEN"; fi; }; f' \
+            push "https://github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$branch"
+          gh pr create --base main --head "$branch" --title "$title" --body-file "$body"
