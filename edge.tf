@@ -5,6 +5,7 @@
 resource "google_compute_global_address" "public" {
   project = var.project_id
   name    = "${var.name}-public"
+  labels  = var.labels
 
   depends_on = [google_project_service.this]
 }

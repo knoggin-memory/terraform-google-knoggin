@@ -61,6 +61,7 @@ resource "google_compute_global_address" "private_services" {
   network       = google_compute_network.this.id
   address       = split("/", var.network_cidrs.private_services)[0]
   prefix_length = tonumber(split("/", var.network_cidrs.private_services)[1])
+  labels        = var.labels
 }
 
 # Abandoned on destroy: the connection cannot be removed while the database exists.

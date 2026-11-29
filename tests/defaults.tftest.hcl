@@ -423,3 +423,23 @@ run "outputs" {
     error_message = "The outputs name the deployment's resources."
   }
 }
+
+run "labels" {
+  variables {
+    labels = { team = "memory" }
+  }
+  assert {
+    condition = alltrue([
+      for l in [
+        google_compute_global_address.private_services.labels,
+        google_compute_global_address.public.labels,
+        google_storage_bucket.snapshots.labels,
+        google_kms_crypto_key.master.labels,
+        google_container_cluster.this.resource_labels,
+        one(google_sql_database_instance.this.settings).user_labels,
+        google_certificate_manager_certificate.this.labels,
+      ] : jsonencode(l) == jsonencode({ team = "memory" })
+    ])
+    error_message = "Every resource that takes labels carries var.labels."
+  }
+}
