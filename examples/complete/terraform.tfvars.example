@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copy to terraform.tfvars and fill in.
+
+project_id            = "my-knoggin-project"
+region                = "europe-west1"
+hostname              = "memory.example.com"
+auth_issuer           = "https://auth.example.com"
+auth_web_client_id    = "knoggin-web"
+image                 = "ghcr.io/knoggin-memory/knoggin@sha256:<64 hex digits>"
+chart_version         = "<chart version>"
+admin_subjects        = ["<your sign-in subject>"]
+allowed_email_domains = ["example.com"]
