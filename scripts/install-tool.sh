@@ -3,7 +3,7 @@
 #
 # Installs Terraform or OpenTofu at a version named in ci/pins.env, checked against its
 # SHA-256 there, into $RUNNER_TEMP/bin (or ./.tools/bin) and puts that on the job's PATH.
-# Linux x86-64 only.
+# Linux amd64 only.
 #
 # Usage: scripts/install-tool.sh <terraform|tofu> <newest|floor>
 set -eu

@@ -24,21 +24,104 @@ cd "$root"
 # shellcheck source=ci/pins.env
 . ./ci/pins.env
 
+# The tool is one of the two versions CI tests for it.
+version=$("$bin" version | head -n 1 | sed -E 's/^[A-Za-z]+ v//')
+case "$tool" in
+    (terraform) pinned="$TERRAFORM_NEWEST $TERRAFORM_FLOOR" ;;
+    (tofu) pinned="$TOFU_NEWEST $TOFU_FLOOR" ;;
+esac
+case " $pinned " in
+    (*" $version "*) ;;
+    (*) echo "test: $tool is $version; use one of the versions ci/pins.env names: $pinned" >&2; exit 2 ;;
+esac
+
 status=0
 
-# Every test file mocks google, and helm too when it uses the release submodule.
-for f in $(find . -name '*.tftest.hcl' -not -path '*/.terraform/*' | sort); do
-    grep -q '^mock_provider "google"' "$f" || { echo "test: $f has no mock_provider \"google\""; status=1; }
-    if grep -q 'modules/release' "$f" || [ "${f#./modules/release/}" != "$f" ]; then
-        grep -q '^mock_provider "helm"' "$f" || { echo "test: $f uses the release submodule without mock_provider \"helm\""; status=1; }
-    fi
-done
+# Every test file, of each kind either tool runs, has a real top-level mock_provider
+# "google" (and "helm" when it uses the release submodule) once comments are removed,
+# and no provider block, so nothing in a test can reach a real API.
+tests=$(find . \( -name '*.tftest.hcl' -o -name '*.tftest.json' -o -name '*.tofutest.hcl' -o -name '*.tofutest.json' \) \
+    -not -path '*/.terraform/*' | sort)
+if [ -n "$tests" ]; then
+    # shellcheck disable=SC2016 # Perl, not shell.
+    # shellcheck disable=SC2086 # One file name per word.
+    perl -MJSON::PP -e '
+        # HCL without comments: strings are kept, heredoc bodies are dropped.
+        sub strip {
+            my ($t) = @_;
+            my ($o, $i, $n) = ("", 0, length $t);
+            while ($i < $n) {
+                my $c = substr($t, $i, 1);
+                if ($c eq "\"") {
+                    my $j = $i + 1;
+                    while ($j < $n) {
+                        my $d = substr($t, $j, 1);
+                        if ($d eq "\\") { $j += 2; next }
+                        last if $d eq "\"" || $d eq "\n";
+                        $j++;
+                    }
+                    $o .= substr($t, $i, $j - $i + 1);
+                    $i = $j + 1;
+                } elsif (substr($t, $i, 2) eq "/*") {
+                    my $e = index($t, "*/", $i + 2);
+                    $e = $n - 2 if $e < 0;
+                    $o .= "\n" x (substr($t, $i, $e + 2 - $i) =~ tr/\n//);
+                    $i = $e + 2;
+                } elsif ($c eq "#" || substr($t, $i, 2) eq "//") {
+                    my $e = index($t, "\n", $i);
+                    $i = $e < 0 ? $n : $e;
+                } elsif (substr($t, $i) =~ /\A<<-?([A-Za-z_]\w*)[^\n]*\n/) {
+                    my ($marker, $start) = ($1, $i + length $&);
+                    if (substr($t, $start) =~ /^[ \t]*\Q$marker\E[ \t]*$/m) {
+                        $o .= "<<$marker\n";
+                        $i = $start + $+[0];
+                    } else {
+                        $o .= $c;
+                        $i++;
+                    }
+                } else {
+                    $o .= $c;
+                    $i++;
+                }
+            }
+            return $o;
+        }
+        my $bad = 0;
+        for my $f (@ARGV) {
+            open(my $fh, "<", $f) or die "$f: $!\n";
+            my $t = do { local $/; <$fh> };
+            close $fh;
+            my (%mock, $provider);
+            if ($f =~ /\.json$/) {
+                my $d = eval { decode_json($t) };
+                if (ref $d ne "HASH") { print "test: $f is not a JSON object\n"; $bad = 1; next }
+                my $m = $d->{mock_provider};
+                for my $item (ref $m eq "ARRAY" ? @$m : ($m)) {
+                    $mock{$_} = 1 for ref $item eq "HASH" ? keys %$item : ();
+                }
+                $provider = exists $d->{provider};
+            } else {
+                my $s = strip($t);
+                $mock{$1} = 1 while $s =~ /^mock_provider[ \t]+"([^"]+)"[ \t]*\{/mg;
+                $provider = $s =~ /^[ \t]*provider[ \t]+"/m;
+            }
+            if (!$mock{google}) { print "test: $f has no top-level mock_provider \"google\"\n"; $bad = 1 }
+            if (($f =~ m{^\./modules/release/} || $t =~ m{modules/release}) && !$mock{helm}) {
+                print "test: $f uses the release submodule without mock_provider \"helm\"\n";
+                $bad = 1;
+            }
+            if ($provider) { print "test: $f configures a real provider\n"; $bad = 1 }
+        }
+        exit $bad;
+    ' $tests || status=1
+fi
 
-# The module makes no secret: no HMAC key, no service account key, no token-minting role.
-found=$(grep -rlE 'google_storage_hmac_key|google_service_account_key|serviceAccountTokenCreator|iamcredentials' \
-    --include='*.tf' . | grep -v '/\.terraform/' || true)
+# The module makes no secret and grants no way to mint one: no HMAC key, no service
+# account key or token, no role or permission that signs or makes tokens or keys.
+found=$(grep -rlE 'google_storage_hmac_key|google_service_account_key|google_service_account_access_token|google_service_account_id_token|google_service_account_jwt|serviceAccountTokenCreator|serviceAccountOpenIdTokenCreator|serviceAccountKeyAdmin|getAccessToken|signBlob|signJwt|storage\.hmacKeys\.create|iamcredentials' \
+    --include='*.tf' --include='*.tofu' --include='*.tf.json' . | grep -v '/\.terraform/' || true)
 if [ -n "$found" ]; then
-    echo "test: these files name a key or token resource the module must not make:"
+    echo "test: these files name a key, a token or a signing right the module must not make or grant:"
     printf '%s\n' "$found" | sed 's/^/  /'
     status=1
 fi
@@ -54,7 +137,9 @@ cleanup() {
     done
     rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 
 # Exact provider versions for this run, without a lock file.
 for d in $dirs; do

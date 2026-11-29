@@ -17,7 +17,10 @@ scripts/test.sh terraform
 scripts/test.sh tofu
 ```
 
-It runs the tool from your PATH with an environment cleared of every credential
+The tool on your PATH must be one of the versions `ci/pins.env` names. The wrapper
+refuses a test file of any kind (`.tftest.hcl`, `.tftest.json`, `.tofutest.hcl`,
+`.tofutest.json`) without a real top-level `mock_provider "google"`, or with a
+`provider` block. It runs the tool with an environment cleared of every credential
 (`GOOGLE_APPLICATION_CREDENTIALS=/dev/null`, `CLOUDSDK_CONFIG=/nonexistent`,
 `KUBECONFIG=/dev/null` and the AWS equivalents), pins the provider versions of
 `ci/pins.env` for the run, and runs `fmt`, `init`, `validate` and `test`. Every test
@@ -34,8 +37,11 @@ shellcheck, actionlint and zizmor.
 - Comments, docs, test names and commit messages describe behaviour and stand alone.
 - Every new tool, provider, image or action is at least seven days old when pinned, by
   checksum, digest or commit.
-- The module never makes a secret: no HMAC key, no service account key, no token-minting
-  role. The wrapper fails if a file names one.
+- The module never makes a secret: no HMAC key, no service account key or token, and no
+  role or permission that signs or makes tokens or keys. The wrapper fails if a file
+  names one.
+- Terms that look like planning IDs but are real (a machine type, say) go in
+  `scripts/check-references.allow`.
 - No lock file is committed: Terraform and OpenTofu record different registry hosts.
 
 ## Versions
